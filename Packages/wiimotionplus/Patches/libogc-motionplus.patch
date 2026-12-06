@@ -1,0 +1,254 @@
+diff --git a/wiiuse/events.c b/wiiuse/events.c
+index f4c5055..044452e 100644
+--- a/wiiuse/events.c
++++ b/wiiuse/events.c
+@@ -165,6 +165,8 @@ static void event_status(struct wiimote_t *wm,ubyte *msg)
+ 		}
+ 	} else {
+ 		WIIMOTE_DISABLE_STATE(wm,WIIMOTE_STATE_EXP_FAILED);
++		if(!WIIMOTE_IS_SET(wm, WIIMOTE_STATE_MPLUS_ACTIVE_PENDING))
++			WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_MPLUS_PRESENT);
+ 		if(WIIMOTE_IS_SET(wm,WIIMOTE_STATE_EXP)) {
+ 			wiiuse_disable_expansion(wm);
+ 			goto done;
+diff --git a/wiiuse/io.c b/wiiuse/io.c
+index 4b73ee1..89b5a58 100644
+--- a/wiiuse/io.c
++++ b/wiiuse/io.c
+@@ -3,6 +3,7 @@
+ #include <string.h>
+ 
+ #include <lwp_wkspace.inl>
++#include <ogc/system.h>
+ 
+ #include "definitions.h"
+ #include "wiiuse_internal.h"
+@@ -68,11 +69,20 @@ void wiiuse_handshake(struct wiimote_t *wm,ubyte *data,uword len)
+ 
+ void wiiuse_handshake_expansion_start(struct wiimote_t *wm)
+ {
++	if(WIIMOTE_IS_SET(wm, WIIMOTE_STATE_MPLUS_ACTIVE_PENDING))
++		return;
++
+ 	if(WIIMOTE_IS_SET(wm,WIIMOTE_STATE_EXP) || WIIMOTE_IS_SET(wm,WIIMOTE_STATE_EXP_FAILED) || WIIMOTE_IS_SET(wm,WIIMOTE_STATE_EXP_HANDSHAKE))
+ 		return;
+ 
+ 	wm->expansion_state = 0;
+ 	WIIMOTE_ENABLE_STATE(wm, WIIMOTE_STATE_EXP_HANDSHAKE);
++	if(WIIMOTE_IS_SET(wm, WIIMOTE_STATE_MPLUS_ENABLED))
++	{
++		SYS_Report("[MPlusProbe] attachment hot-plug detected; probing Motion Plus\n");
++		wiiuse_probe_motion_plus(wm);
++		return;
++	}
+ 	wiiuse_handshake_expansion(wm, NULL, 0);
+ }
+ 
+@@ -162,6 +172,9 @@ void wiiuse_disable_expansion(struct wiimote_t *wm)
+ 		case EXP_MOTION_PLUS:
+  			motion_plus_disconnected(&wm->exp.mp);
+  			wm->event = WIIUSE_MOTION_PLUS_REMOVED;
++ 			WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_MPLUS_PRESENT);
++ 			WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_MPLUS_ACTIVE_PENDING);
++ 			SYS_Report("[MPlusProbe] Motion Plus removed; probe state cleared\n");
+  			break;
+ 
+ 		default:
+diff --git a/wiiuse/motion_plus.c b/wiiuse/motion_plus.c
+index b38f452..180bf22 100644
+--- a/wiiuse/motion_plus.c
++++ b/wiiuse/motion_plus.c
+@@ -8,6 +8,7 @@
+ #endif
+ 
+ #include <lwp_wkspace.inl>
++#include <ogc/system.h>
+ 
+ #include "definitions.h"
+ #include "wiiuse_internal.h"
+@@ -20,6 +21,7 @@
+ 
+ static void wiiuse_probe_motion_plus_check2(struct wiimote_t *wm, ubyte *data, uword len)
+ {
++	SYS_Report("[MPlusProbe] enable write ack len=%u\n", len);
+ 	WIIMOTE_ENABLE_STATE(wm, WIIMOTE_STATE_MPLUS_PRESENT);
+ 	if(WIIMOTE_IS_SET(wm, WIIMOTE_STATE_EXP_HANDSHAKE))
+ 	{
+@@ -28,15 +30,49 @@ static void wiiuse_probe_motion_plus_check2(struct wiimote_t *wm, ubyte *data, u
+ 	}
+ }
+ 
++static void wiiuse_probe_motion_plus_check3(struct wiimote_t *wm, ubyte *data, uword len);
++
+ static void wiiuse_probe_motion_plus_check1(struct wiimote_t *wm, ubyte *data, uword len)
+ {
+-	if (data[1] != 0x05)
++	if (data != NULL && len >= 2 && data[1] == 0x05)
+ 	{
++		SYS_Report("[MPlusProbe] A600FE response=%02x %02x; detected\n",
++			data[0], data[1]);
++		__lwp_wkspace_free(data);
++		ubyte val = 0x55;
++		wiiuse_write_data(wm, WM_EXP_MOTION_PLUS_ENABLE, &val, 1, wiiuse_probe_motion_plus_check2);
++		return;
++	}
++
++	SYS_Report("[MPlusProbe] A600FE no match len=%u bytes=%02x %02x; trying A400FA\n",
++		len, data ? data[0] : 0, data && len > 1 ? data[1] : 0);
++	if (data != NULL)
++		__lwp_wkspace_free(data);
++
++	ubyte *buf = __lwp_wkspace_allocate(MAX_PAYLOAD);
++	wiiuse_read_data(wm, buf, WM_EXP_ID, 6, wiiuse_probe_motion_plus_check3);
++}
++
++static void wiiuse_probe_motion_plus_check3(struct wiimote_t *wm, ubyte *data, uword len)
++{
++	if (data == NULL || len < 6 || data[5] != 0x05)
++	{
++		SYS_Report("[MPlusProbe] A400FA no match len=%u id=%02x %02x %02x %02x %02x %02x\n",
++			len,
++			data && len > 0 ? data[0] : 0,
++			data && len > 1 ? data[1] : 0,
++			data && len > 2 ? data[2] : 0,
++			data && len > 3 ? data[3] : 0,
++			data && len > 4 ? data[4] : 0,
++			data && len > 5 ? data[5] : 0);
+ 		WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_MPLUS_PRESENT);
+ 		WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_EXP_HANDSHAKE);
+-		__lwp_wkspace_free(data);
++		if (data != NULL)
++			__lwp_wkspace_free(data);
+ 		return;
+ 	}
++	SYS_Report("[MPlusProbe] A400FA ID=%02x %02x %02x %02x %02x %02x; detected\n",
++		data[0], data[1], data[2], data[3], data[4], data[5]);
+ 	__lwp_wkspace_free(data);
+ 	ubyte val = 0x55;
+ 	wiiuse_write_data(wm, WM_EXP_MOTION_PLUS_ENABLE, &val, 1, wiiuse_probe_motion_plus_check2);
+@@ -50,27 +86,41 @@ void wiiuse_probe_motion_plus(struct wiimote_t *wm)
+ 
+ void wiiuse_motion_plus_check(struct wiimote_t *wm,ubyte *data,uword len)
+ {
+-	u32 val;
+-	if(data == NULL)
++	(void)data;
++	(void)len;
++	SYS_Report("[MPlusProbe] activation write accepted; active ID read deferred\n");
++	WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_EXP_HANDSHAKE);
++	WIIMOTE_ENABLE_STATE(wm, WIIMOTE_STATE_MPLUS_ACTIVE_PENDING);
++}
++
++static void wiiuse_motion_plus_id_check(struct wiimote_t *wm, ubyte *data, uword len)
++{
++	u32 val = 0;
++	if(data != NULL && len >= 6)
+ 	{
+-		wiiuse_read_data(wm, wm->motion_plus_id, WM_EXP_ID, 6, wiiuse_motion_plus_check);
++		SYS_Report("[MPlusProbe] active ID read len=%u bytes=%02x %02x %02x %02x %02x %02x\n",
++			len,
++			data[0], data[1], data[2], data[3], data[4], data[5]);
++		val = (data[3] << 16) | (data[2] << 24) | (data[4] << 8) | data[5];
+ 	}
+-	else
++
++	WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_EXP_HANDSHAKE);
++	if(val == 0xa4200005 || val == EXP_ID_CODE_MOTION_PLUS ||
++		val == 0xa4200505 || val == 0xa4200705)
+ 	{
++		SYS_Report("[MPlusProbe] active ID accepted val=%08x\n", val);
++		WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_MPLUS_ACTIVE_PENDING);
+ 		WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_EXP);
+ 		WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_EXP_FAILED);
+-		WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_EXP_HANDSHAKE);
+-		val = (data[3] << 16) | (data[2] << 24) | (data[4] << 8) | data[5];
+-		if(val == EXP_ID_CODE_MOTION_PLUS)
+-		{
+-			/* handshake done */
+-			wm->event = WIIUSE_MOTION_PLUS_ACTIVATED;
+-			wm->exp.type = EXP_MOTION_PLUS;
+-			
+-			WIIMOTE_ENABLE_STATE(wm,WIIMOTE_STATE_EXP);
+-			wiiuse_set_ir_mode(wm);
+-			wiiuse_status(wm, NULL);
+-		}
++		wm->event = WIIUSE_MOTION_PLUS_ACTIVATED;
++		wm->exp.type = EXP_MOTION_PLUS;
++		WIIMOTE_ENABLE_STATE(wm, WIIMOTE_STATE_EXP);
++		wiiuse_set_ir_mode(wm);
++		wiiuse_status(wm, NULL);
++	}
++	else
++	{
++		SYS_Report("[MPlusProbe] active ID not ready/invalid val=%08x; will retry\n", val);
+ 	}
+ }
+ 
+@@ -94,8 +144,33 @@ void wiiuse_set_motion_plus(struct wiimote_t *wm, int status)
+ {
+ 	ubyte val;
+ 
++	SYS_Report("[MPlusProbe] set request status=%d state=%08x\n", status, wm->state);
++	if(status)
++		WIIMOTE_ENABLE_STATE(wm, WIIMOTE_STATE_MPLUS_ENABLED);
++	else
++	{
++		WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_MPLUS_ENABLED);
++		WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_MPLUS_PRESENT);
++		WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_MPLUS_ACTIVE_PENDING);
++	}
++	if (status && WIIMOTE_IS_SET(wm, WIIMOTE_STATE_MPLUS_ACTIVE_PENDING))
++	{
++		if (WIIMOTE_IS_SET(wm, WIIMOTE_STATE_EXP_HANDSHAKE))
++		{
++			SYS_Report("[MPlusProbe] clearing competing expansion handshake for pending ID read\n");
++			WIIMOTE_DISABLE_STATE(wm, WIIMOTE_STATE_EXP_HANDSHAKE);
++		}
++		WIIMOTE_ENABLE_STATE(wm, WIIMOTE_STATE_EXP_HANDSHAKE);
++		SYS_Report("[MPlusProbe] deferred active ID read at A400FA\n");
++		wiiuse_read_data(wm, wm->motion_plus_id, WM_EXP_ID, 6, wiiuse_motion_plus_id_check);
++		return;
++	}
++
+ 	if(WIIMOTE_IS_SET(wm,WIIMOTE_STATE_EXP_HANDSHAKE))
++	{
++		SYS_Report("[MPlusProbe] request skipped: expansion handshake already active\n");
+ 		return;
++	}
+ 	
+ 	WIIMOTE_ENABLE_STATE(wm, WIIMOTE_STATE_EXP_HANDSHAKE);
+ 	if (!WIIMOTE_IS_SET(wm, WIIMOTE_STATE_MPLUS_PRESENT))
+@@ -103,7 +178,6 @@ void wiiuse_set_motion_plus(struct wiimote_t *wm, int status)
+ 		wiiuse_probe_motion_plus(wm);
+ 		return;
+ 	}
+-	
+ 	if(status)
+ 	{
+ 		val = 0x04;
+diff --git a/wiiuse/motion_plus.h b/wiiuse/motion_plus.h
+index 9f587ca..4cfc368 100644
+--- a/wiiuse/motion_plus.h
++++ b/wiiuse/motion_plus.h
+@@ -16,6 +16,8 @@ void motion_plus_disconnected(struct motion_plus_t* mp);
+ 
+ void motion_plus_event(struct motion_plus_t* mp, ubyte* msg);
+ 
++void wiiuse_probe_motion_plus(struct wiimote_t *wm);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/wiiuse/wiiuse_internal.h b/wiiuse/wiiuse_internal.h
+index 87d2bd1..72dddc9 100644
+--- a/wiiuse/wiiuse_internal.h
++++ b/wiiuse/wiiuse_internal.h
+@@ -209,6 +209,8 @@
+ #define WIIMOTE_STATE_SPEAKER_INIT				0x040000
+ #define WIIMOTE_STATE_WIIU_PRO					0x080000
+ #define WIIMOTE_STATE_MPLUS_PRESENT				0x100000
++#define WIIMOTE_STATE_MPLUS_ACTIVE_PENDING		0x200000
++#define WIIMOTE_STATE_MPLUS_ENABLED				0x400000
+ 
+ #define WIIMOTE_INIT_STATES					(WIIMOTE_STATE_IR_SENS_LVL3)
+ 

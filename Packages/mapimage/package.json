@@ -1,0 +1,15 @@
+{
+    "name": "Wii Map Image Textures",
+    "author": "",
+    "description": "Load PNG and JPEG files from Wii Maps folders as runtime textures.",
+    "version": "1.0.0",
+    "native": {
+        "target": "engine",
+        "sourceDir": "Source",
+        "binaryName": "mapimage",
+        "entrySymbol": "PolyphasePlugin_GetDesc",
+        "apiVersion": 3,
+        "resolveMode": "source",
+        "binaries": []
+    }
+}

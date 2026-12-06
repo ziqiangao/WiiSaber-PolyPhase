@@ -1,0 +1,20 @@
+{
+    "name": "WiiMotionPlus",
+    "author": "",
+    "description": "",
+    "version": "1.0.0",
+    "native": {
+        "target": "engine",
+        "sourceDir": "Source",
+        "binaryName": "wiimotionplus",
+        "entrySymbol": "PolyphasePlugin_GetDesc",
+        "apiVersion": 3,
+        "resolveMode": "source",
+        "binaries": []
+    },
+    "nativePerPlatform": {
+        "Wii": {
+            "extraLibDirs": ["Patches/lib/wii"]
+        }
+    }
+}

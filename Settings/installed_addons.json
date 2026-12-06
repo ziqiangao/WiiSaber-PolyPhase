@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "addons": [
+        {
+            "id": "com.polyphase.formats.webcam",
+            "version": "1.0.0",
+            "installed": "2026-10-29T14:22:51Z",
+            "repoUrl": "https://github.com/Polyphase-Labs/com.polyphase.formats.webcam",
+            "enabled": true,
+            "enableNative": true,
+            "nativeMode": "source",
+            "branch": "main",
+            "commit": "17a81d390e0bf25252d2b464cfbaf922075e15be",
+            "commitDate": "2026-05-09T06:37:06Z"
+        }
+    ]
+}

@@ -1,0 +1,15 @@
+{
+    "name": "Wii Remote Control",
+    "author": "",
+    "description": "Disconnect a Wii Remote from Lua.",
+    "version": "1.0.0",
+    "native": {
+        "target": "engine",
+        "sourceDir": "Source",
+        "binaryName": "wiiremote",
+        "entrySymbol": "PolyphasePlugin_GetDesc",
+        "apiVersion": 3,
+        "resolveMode": "source",
+        "binaries": []
+    }
+}

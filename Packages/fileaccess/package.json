@@ -1,0 +1,15 @@
+{
+    "name": "Wii Map File Access",
+    "author": "",
+    "description": "Lua file and folder access limited to sd:/Maps and usb:/Maps on Wii.",
+    "version": "1.0.0",
+    "native": {
+        "target": "engine",
+        "sourceDir": "Source",
+        "binaryName": "fileaccess",
+        "entrySymbol": "PolyphasePlugin_GetDesc",
+        "apiVersion": 3,
+        "resolveMode": "source",
+        "binaries": []
+    }
+}

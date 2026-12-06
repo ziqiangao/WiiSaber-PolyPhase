@@ -1,0 +1,36 @@
+{
+    "configurations": [
+        {
+            "name": "Polyphase Addon",
+            "includePath": [
+                "${workspaceFolder}/**",
+                "/opt/polyphase/Engine/Source",
+                "/opt/polyphase/Engine/Source/Engine",
+                "/opt/polyphase/Engine/Source/Plugins",
+                "/opt/polyphase/External",
+                "/opt/polyphase/External/Assimp",
+                "/opt/polyphase/External/Bullet",
+                "/opt/polyphase/External/Lua",
+                "/opt/polyphase/External/glm",
+                "/opt/polyphase/External/Imgui",
+                "/opt/polyphase/External/ImGuizmo",
+                "/opt/polyphase/External/Vorbis",
+                "/opt/polyphase/External/Vulkan/include",
+                "${env:VULKAN_SDK}/include"
+            ],
+            "defines": [
+                "OCTAVE_PLUGIN_EXPORT",
+                "EDITOR=1",
+                "LUA_ENABLED=1",
+                "GLM_FORCE_RADIANS",
+                "PLATFORM_LINUX=1",
+                "API_VULKAN=1",
+                "FILEACCESS_EXPORTS"
+            ],
+            "cStandard": "c17",
+            "cppStandard": "c++17",
+            "intelliSenseMode": "linux-gcc-x64"
+        }
+    ],
+    "version": 4
+}

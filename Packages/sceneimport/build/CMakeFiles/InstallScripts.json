@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/ziqian/PolyphaseProjects/WiiSaber/Packages/sceneimport/build/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

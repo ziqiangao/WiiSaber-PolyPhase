@@ -1,0 +1,20 @@
+{
+    "name": "Wii OGG Streaming Player",
+    "author": "",
+    "description": "Lua OGG Vorbis streaming playback for Wii builds from SD or USB storage.",
+    "version": "1.0.0",
+    "native": {
+        "target": "engine",
+        "sourceDir": "Source",
+        "binaryName": "oggplayer",
+        "entrySymbol": "PolyphasePlugin_GetDesc",
+        "apiVersion": 3,
+        "resolveMode": "source",
+        "binaries": []
+    },
+    "nativePerPlatform": {
+        "Wii": {
+            "extraIncludeDirs": ["Source"]
+        }
+    }
+}

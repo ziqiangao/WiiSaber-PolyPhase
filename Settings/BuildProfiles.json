@@ -1,0 +1,20 @@
+{
+    "version": 1,
+    "selectedProfileIndex": 0,
+    "nextProfileId": 2,
+    "currentTargetProfileId": 0,
+    "profiles": [
+        {
+            "id": 1,
+            "name": "Wii",
+            "platform": 4,
+            "targetId": "polyphase.wii",
+            "embedded": false,
+            "staticContent": false,
+            "contentPak": false,
+            "outputDirectory": "/home/ziqian/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu/Load/WiiSDSync/apps/WiiSaber/",
+            "useDocker": false,
+            "openDirectoryOnFinish": true
+        }
+    ]
+}

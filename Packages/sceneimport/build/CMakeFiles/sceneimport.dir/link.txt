@@ -1,0 +1,1 @@
+/usr/bin/c++ -fPIC -O3 -DNDEBUG -shared -Wl,--dependency-file=CMakeFiles/sceneimport.dir/link.d -Wl,-soname,libsceneimport.so -o libsceneimport.so CMakeFiles/sceneimport.dir/Source/SceneImport.cpp.o

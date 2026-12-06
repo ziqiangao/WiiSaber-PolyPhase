@@ -1,0 +1,1 @@
+{"name":"Scene Import","author":"","description":"Imports Unity-exported scene JSON files into Polyphase scenes.","version":"1.0.0","native":{"target":"editor","sourceDir":"Source","binaryName":"sceneimport","entrySymbol":"PolyphasePlugin_GetDesc","apiVersion":3,"resolveMode":"source","binaries":[]}}

@@ -1,0 +1,3 @@
+/home/ziqian/PolyphaseProjects/WiiSaber/Packages/sceneimport/build/CMakeFiles/sceneimport.dir
+/home/ziqian/PolyphaseProjects/WiiSaber/Packages/sceneimport/build/CMakeFiles/edit_cache.dir
+/home/ziqian/PolyphaseProjects/WiiSaber/Packages/sceneimport/build/CMakeFiles/rebuild_cache.dir

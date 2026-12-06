@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <BaseIntermediateOutputPath>../../Intermediate/CSharp/obj/</BaseIntermediateOutputPath>
+    <BaseOutputPath>../../Intermediate/CSharp/bin/</BaseOutputPath>
+    <!-- extern engine-API members carry no bodies; scripts never run on the .NET runtime -->
+    <NoWarn>CS0626;CS0824;CS0169;CS0649</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- POLYPHASE_ENGINE_API (auto-updated by the editor on project open) -->
+    <Compile Include="/opt/polyphase/Tools/PolyphaseSharp/Polyphase.Engine/Polyphase/**/*.cs" Link="EngineApi/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>
