@@ -1,0 +1,15 @@
+{
+    "name": "HttpStream",
+    "author": "",
+    "description": "Provides HTTP response streaming via the Lua Stream API",
+    "version": "1.0.0",
+    "native": {
+        "target": "engine",
+        "sourceDir": "Source",
+        "binaryName": "httpstream",
+        "entrySymbol": "PolyphasePlugin_GetDesc",
+        "apiVersion": 3,
+        "resolveMode": "source",
+        "binaries": []
+    }
+}

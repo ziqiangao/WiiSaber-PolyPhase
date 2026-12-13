@@ -8,6 +8,6 @@ end
 
 function ButtonHandler:OnActivated()
     Log.Debug("Button was clicked!")
-    Engine.GetWorld(1):LoadScene("Notes")
+    Engine.GetWorld(1):LoadScene("Test")
     Audio.PlaySound2D(LoadAsset("MenuClick0"),1,1)
 end

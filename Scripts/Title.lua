@@ -1,6 +1,7 @@
 Title = {}
 
 function Title:Create()
+    WiiRemote.Disconnect(2)
     local path = "sd:/apps/WiiSaber/Menu.ogg"
     local playing, err = OggPlayer.Play(path,true)
     if not playing then
