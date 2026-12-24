@@ -15,16 +15,15 @@ extern "C"
 #include "lauxlib.h"
 }
 
-#if PLATFORM_WII
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <stdlib.h>
 
 #include <string>
 #include <vector>
-#endif
 
 static PolyphaseEngineAPI* sEngineAPI = nullptr;
 
@@ -35,9 +34,20 @@ static int Lua_PushError(lua_State* L, const char* message)
     return 2;
 }
 
-#if PLATFORM_WII
 static const char* const kMapsRoots[] = { "sd:/Maps", "usb:/Maps" };
 static constexpr size_t kMaxImageFileBytes = 8 * 1024 * 1024;
+
+static std::string GetEditorSdRoot()
+{
+#if EDITOR && !PLATFORM_WII
+    const char* home = getenv("HOME");
+#if defined(_WIN32)
+    if (home == nullptr || home[0] == '\0') home = getenv("USERPROFILE");
+#endif
+    if (home != nullptr && home[0] != '\0') return std::string(home) + "/SDCard";
+#endif
+    return std::string();
+}
 
 static bool IsDirectory(const char* path)
 {
@@ -100,6 +110,26 @@ static bool ResolveMapsPath(const char* requestedPath, std::string& outPath,
     }
 
     const std::string requested(requestedPath);
+#if EDITOR && !PLATFORM_WII
+    const std::string editorSdRoot = GetEditorSdRoot();
+    const std::string editorSdPrefix = "sd:/Maps/";
+    if (requested.compare(0, editorSdPrefix.size(), editorSdPrefix) == 0)
+    {
+        const std::string subpath = requested.substr(editorSdPrefix.size());
+        if (subpath.empty() || !IsSafeSubpath(subpath))
+        {
+            outError = "path must name an image within Maps and cannot contain traversal segments";
+            return false;
+        }
+        if (editorSdRoot.empty())
+        {
+            outError = "could not resolve the current user SDCard folder";
+            return false;
+        }
+        outPath = editorSdRoot + "/Maps/" + subpath;
+        return true;
+    }
+#endif
     const char* root = nullptr;
     std::string subpath;
     for (const char* candidate : kMapsRoots)
@@ -243,11 +273,11 @@ static int Lua_LoadTexture(lua_State* L)
     }
     assetManager->RegisterTransientAsset(texture);
     Asset_Lua::Create(L, texture);
+
     return 1;
 }
-#endif
 
-#if PLATFORM_WII
+#if PLATFORM_WII || EDITOR
 static const luaL_Reg sMapImageFunctions[] =
 {
     { "LoadTexture", Lua_LoadTexture },
@@ -293,7 +323,7 @@ static void RegisterScriptFuncs(lua_State* L)
         return;
     }
     sEngineAPI->Lua_createtable(L, 0, 1);
-#if PLATFORM_WII
+#if PLATFORM_WII || EDITOR
     sEngineAPI->LuaL_setfuncs(L, sMapImageFunctions, 0);
 #else
     sEngineAPI->LuaL_setfuncs(L, sMapImageUnavailableFunctions, 0);

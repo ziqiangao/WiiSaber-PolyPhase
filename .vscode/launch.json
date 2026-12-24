@@ -1,0 +1,14 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "lua",
+            "request": "attach",
+            "name": "Polyphase - LuaPanda",
+            "address": "127.0.0.1",
+            "connectionPort": 8818,
+            "stopOnEntry": false,
+            "cwd": "${workspaceFolder}"
+        }
+    ]
+}

@@ -15,18 +15,8 @@
 namespace
 {
 constexpr uint32_t kMaxSourceDimension = 2048;
-constexpr uint64_t kMaxSourcePixels = 1024 * 1024;
-constexpr uint32_t kMaxTextureDimension = 1024;
-
-uint32_t NextPowerOfTwo(uint32_t value)
-{
-    uint32_t result = 1;
-    while (result < value && result < kMaxTextureDimension)
-    {
-        result <<= 1;
-    }
-    return result;
-}
+constexpr uint64_t kMaxSourcePixels = 1ull * 1024 * 1024;
+constexpr uint32_t kMaxTextureDimension = 256;
 }
 
 bool DecodeMapImage(const uint8_t* encodedData, size_t encodedSize,
@@ -79,38 +69,44 @@ bool DecodeMapImage(const uint8_t* encodedData, size_t encodedSize,
         return false;
     }
 
-    textureWidth = NextPowerOfTwo(static_cast<uint32_t>(sourceWidth));
-    textureHeight = NextPowerOfTwo(static_cast<uint32_t>(sourceHeight));
-    const float scale = std::min(
-        static_cast<float>(textureWidth) / static_cast<float>(sourceWidth),
-        static_cast<float>(textureHeight) / static_cast<float>(sourceHeight));
-    contentWidth = std::max(1u, static_cast<uint32_t>(sourceWidth * scale + 0.5f));
-    contentHeight = std::max(1u, static_cast<uint32_t>(sourceHeight * scale + 0.5f));
+    // Compute target dimensions: fit within 256x256, keep aspect ratio, no padding.
+    uint32_t targetWidth = static_cast<uint32_t>(sourceWidth);
+    uint32_t targetHeight = static_cast<uint32_t>(sourceHeight);
+    if (targetWidth > kMaxTextureDimension || targetHeight > kMaxTextureDimension)
+    {
+        const float scale = std::min(
+            static_cast<float>(kMaxTextureDimension) / static_cast<float>(sourceWidth),
+            static_cast<float>(kMaxTextureDimension) / static_cast<float>(sourceHeight));
+        targetWidth = std::max(1u, static_cast<uint32_t>(sourceWidth * scale + 0.5f));
+        targetHeight = std::max(1u, static_cast<uint32_t>(sourceHeight * scale + 0.5f));
+    }
 
+    textureWidth = targetWidth;
+    textureHeight = targetHeight;
+    contentWidth = targetWidth;
+    contentHeight = targetHeight;
+
+    // Resize (or copy) the decoded pixels to the target size.
     std::vector<uint8_t> resized(
-        static_cast<size_t>(contentWidth) * contentHeight * 4);
-    if (contentWidth == static_cast<uint32_t>(sourceWidth) &&
-        contentHeight == static_cast<uint32_t>(sourceHeight))
+        static_cast<size_t>(targetWidth) * targetHeight * 4);
+    if (targetWidth == static_cast<uint32_t>(sourceWidth) &&
+        targetHeight == static_cast<uint32_t>(sourceHeight))
     {
         memcpy(resized.data(), decoded, resized.size());
     }
     else if (stbir_resize_uint8_srgb(
                  decoded, sourceWidth, sourceHeight, 0,
-                 resized.data(), static_cast<int>(contentWidth),
-                 static_cast<int>(contentHeight), 0, STBIR_RGBA) == nullptr)
+                 resized.data(), static_cast<int>(targetWidth),
+                 static_cast<int>(targetHeight), 0, STBIR_RGBA) == nullptr)
     {
         stbi_image_free(decoded);
         error = "could not resize image";
         return false;
     }
+
+    // Free the full-resolution decoded image as soon as the resize is done.
     stbi_image_free(decoded);
 
-    rgbaPixels.assign(static_cast<size_t>(textureWidth) * textureHeight * 4, 0);
-    for (uint32_t row = 0; row < contentHeight; ++row)
-    {
-        memcpy(rgbaPixels.data() + static_cast<size_t>(row) * textureWidth * 4,
-               resized.data() + static_cast<size_t>(row) * contentWidth * 4,
-               static_cast<size_t>(contentWidth) * 4);
-    }
+    rgbaPixels = std::move(resized);
     return true;
 }

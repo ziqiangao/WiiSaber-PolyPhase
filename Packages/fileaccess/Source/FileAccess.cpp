@@ -1,6 +1,6 @@
 /**
  * @file FileAccess.cpp
- * @brief Wii-only Lua file access restricted to the Maps folders on SD/USB.
+ * @brief Lua filesystem access for Wii SD/USB and editor virtual SD storage.
  */
 
 #include "Plugins/PolyphasePluginAPI.h"
@@ -11,17 +11,16 @@ extern "C"
 #include "lauxlib.h"
 }
 
-#if PLATFORM_WII
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <stdlib.h>
 
 #include <algorithm>
 #include <string>
 #include <vector>
-#endif
 
 static PolyphaseEngineAPI* sEngineAPI = nullptr;
 
@@ -32,9 +31,23 @@ static int Lua_PushError(lua_State* L, const char* message)
     return 2;
 }
 
-#if PLATFORM_WII
-static const char* const kMapsRoots[] = { "sd:/Maps", "usb:/Maps" };
+static const char* const kStorageRoots[] = { "sd:/", "usb:/" };
 static constexpr size_t kMaxTextFileSize = 1024 * 1024;
+
+static std::string GetEditorSdRoot()
+{
+#if EDITOR && !PLATFORM_WII
+    const char* home = getenv("HOME");
+#if defined(_WIN32)
+    if (home == nullptr || home[0] == '\0') home = getenv("USERPROFILE");
+#endif
+    if (home != nullptr && home[0] != '\0')
+    {
+        return std::string(home) + "/SDCard";
+    }
+#endif
+    return std::string();
+}
 
 static bool IsDirectory(const char* path)
 {
@@ -47,9 +60,37 @@ static bool IsDirectory(const char* path)
     return true;
 }
 
+static bool EnsureEditorSdRoot()
+{
+#if EDITOR && !PLATFORM_WII
+    const std::string root = GetEditorSdRoot();
+    if (root.empty()) return false;
+
+    struct stat info {};
+    if (stat(root.c_str(), &info) != 0)
+    {
+        if (mkdir(root.c_str(), 0777) != 0 && errno != EEXIST) return false;
+    }
+    if (!IsDirectory(root.c_str())) return false;
+
+    const std::string mapsPath = root + "/Maps";
+    if (stat(mapsPath.c_str(), &info) != 0)
+    {
+        if (mkdir(mapsPath.c_str(), 0777) != 0 && errno != EEXIST) return false;
+    }
+    return IsDirectory(mapsPath.c_str());
+#else
+    return false;
+#endif
+}
+
 static const char* GetPreferredMapsRoot()
 {
-    for (const char* root : kMapsRoots)
+#if EDITOR && !PLATFORM_WII
+    static std::string sdRoot = GetEditorSdRoot();
+    if (!sdRoot.empty() && EnsureEditorSdRoot()) return sdRoot.c_str();
+#endif
+    for (const char* root : kStorageRoots)
     {
         if (IsDirectory(root))
         {
@@ -101,36 +142,55 @@ static bool ResolveMapsPath(const char* requestedPath, std::string& outPath, con
     const char* root = nullptr;
     std::string subpath;
 
-    for (const char* candidate : kMapsRoots)
+    for (const char* candidate : kStorageRoots)
     {
         const size_t rootLength = strlen(candidate);
         if (requested == candidate ||
             (requested.size() > rootLength &&
-             requested.compare(0, rootLength, candidate) == 0 &&
-             requested[rootLength] == '/'))
+             requested.compare(0, rootLength, candidate) == 0))
         {
             root = candidate;
             if (requested.size() > rootLength)
             {
-                subpath = requested.substr(rootLength + 1);
+                subpath = requested.substr(rootLength);
             }
             break;
         }
     }
+
+#if EDITOR && !PLATFORM_WII
+    if (requested.compare(0, 4, "sd:/") == 0)
+    {
+        const std::string root = GetEditorSdRoot();
+        if (root.empty())
+        {
+            outError = "could not resolve the current user SDCard folder";
+            return false;
+        }
+        subpath = requested.substr(4);
+        if (!IsSafeSubpath(subpath))
+        {
+            outError = "path contains an invalid or traversal segment";
+            return false;
+        }
+        outPath = root + "/" + subpath;
+        return true;
+    }
+#endif
 
     if (root == nullptr)
     {
         if (requested[0] == '/' || requested.find(':') != std::string::npos ||
             requested.find('\\') != std::string::npos)
         {
-            outError = "paths must be relative to a Maps folder or start with sd:/Maps or usb:/Maps";
+            outError = "paths must be relative to sd:/ or usb:/";
             return false;
         }
 
         root = GetPreferredMapsRoot();
         if (root == nullptr)
         {
-            outError = "neither sd:/Maps nor usb:/Maps is available";
+            outError = "neither sd:/ nor usb:/ is available";
             return false;
         }
         subpath = requested;
@@ -170,7 +230,7 @@ static bool GetLuaPath(lua_State* L, int argument, std::string& outPath, const c
 
 static bool CreateDirectories(const std::string& path)
 {
-    const size_t rootLength = path.compare(0, 8, "sd:/Maps") == 0 ? 8 : 9;
+    const size_t rootLength = path.compare(0, 4, "sd:/") == 0 ? 4 : 5;
     size_t current = path.find('/', rootLength + 1);
     while (current != std::string::npos)
     {
@@ -194,12 +254,13 @@ static bool CreateDirectories(const std::string& path)
     struct stat info;
     return errno == EEXIST && stat(path.c_str(), &info) == 0 && S_ISDIR(info.st_mode);
 }
-#endif
 
 static int Lua_IsSupported(lua_State* L)
 {
 #if PLATFORM_WII
     sEngineAPI->Lua_pushboolean(L, true);
+#elif EDITOR
+    sEngineAPI->Lua_pushboolean(L, GetPreferredMapsRoot() != nullptr);
 #else
     sEngineAPI->Lua_pushboolean(L, false);
 #endif
@@ -212,9 +273,18 @@ static int Lua_GetMapsRoot(lua_State* L)
     const char* root = GetPreferredMapsRoot();
     if (root == nullptr)
     {
-        return Lua_PushError(L, "neither sd:/Maps nor usb:/Maps is available");
+        return Lua_PushError(L, "neither sd:/ nor usb:/ is available");
     }
     sEngineAPI->Lua_pushstring(L, root);
+    return 1;
+#elif EDITOR
+    if (GetPreferredMapsRoot() == nullptr)
+    {
+        return Lua_PushError(L, "editor SDCard folder is unavailable under the current user home directory");
+    }
+    // Keep the virtual path stable across editor and Wii. ResolveMapsPath maps this
+    // to the editor's absolute {USER}/SDCard folder for filesystem operations.
+    sEngineAPI->Lua_pushstring(L, "sd:/");
     return 1;
 #else
     return Lua_PushError(L, "file access is available only in Wii builds");
@@ -226,7 +296,7 @@ static int Lua_GetAvailableRoots(lua_State* L)
 #if PLATFORM_WII
     sEngineAPI->Lua_createtable(L, 2, 0);
     int count = 0;
-    for (const char* root : kMapsRoots)
+    for (const char* root : kStorageRoots)
     {
         if (IsDirectory(root))
         {
@@ -234,6 +304,14 @@ static int Lua_GetAvailableRoots(lua_State* L)
             sEngineAPI->Lua_pushstring(L, root);
             sEngineAPI->Lua_settable(L, -3);
         }
+    }
+#elif EDITOR
+    sEngineAPI->Lua_createtable(L, 1, 0);
+    if (GetPreferredMapsRoot() != nullptr)
+    {
+        sEngineAPI->Lua_pushinteger(L, 1);
+        sEngineAPI->Lua_pushstring(L, "sd:/");
+        sEngineAPI->Lua_settable(L, -3);
     }
 #else
     sEngineAPI->Lua_createtable(L, 0, 0);
@@ -243,7 +321,7 @@ static int Lua_GetAvailableRoots(lua_State* L)
 
 static int Lua_ListDirectory(lua_State* L)
 {
-#if PLATFORM_WII
+#if PLATFORM_WII || EDITOR
     std::string path;
     const char* error = nullptr;
     if (sEngineAPI->Lua_gettop(L) == 0)
@@ -251,7 +329,7 @@ static int Lua_ListDirectory(lua_State* L)
         const char* root = GetPreferredMapsRoot();
         if (root == nullptr)
         {
-            return Lua_PushError(L, "neither sd:/Maps nor usb:/Maps is available");
+            return Lua_PushError(L, "neither sd:/ nor usb:/ is available");
         }
         path = root;
     }
@@ -298,7 +376,7 @@ static int Lua_ListDirectory(lua_State* L)
 
 static int Lua_Exists(lua_State* L)
 {
-#if PLATFORM_WII
+#if PLATFORM_WII || EDITOR
     std::string path;
     const char* error = nullptr;
     if (!GetLuaPath(L, 1, path, error))
@@ -326,7 +404,7 @@ static int Lua_Exists(lua_State* L)
 
 static int Lua_IsDirectory(lua_State* L)
 {
-#if PLATFORM_WII
+#if PLATFORM_WII || EDITOR
     std::string path;
     const char* error = nullptr;
     if (!GetLuaPath(L, 1, path, error))
@@ -354,7 +432,7 @@ static int Lua_IsDirectory(lua_State* L)
 
 static int Lua_ReadText(lua_State* L)
 {
-#if PLATFORM_WII
+#if PLATFORM_WII || EDITOR
     std::string path;
     const char* error = nullptr;
     if (!GetLuaPath(L, 1, path, error))
@@ -400,7 +478,7 @@ static int Lua_ReadText(lua_State* L)
 
 static int Lua_WriteText(lua_State* L)
 {
-#if PLATFORM_WII
+#if PLATFORM_WII || EDITOR
     std::string path;
     const char* error = nullptr;
     if (!GetLuaPath(L, 1, path, error))
@@ -437,7 +515,7 @@ static int Lua_WriteText(lua_State* L)
 
 static int Lua_CreateDirectory(lua_State* L)
 {
-#if PLATFORM_WII
+#if PLATFORM_WII || EDITOR
     std::string path;
     const char* error = nullptr;
     if (!GetLuaPath(L, 1, path, error))

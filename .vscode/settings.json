@@ -1,3 +1,6 @@
 {
-    "cmake.sourceDirectory": "/home/ziqian/PolyphaseProjects/WiiSaber/Packages/wiimotionplus"
+    "cmake.sourceDirectory": "${workspaceFolder}/Packages/mapdownload",
+    "Lua.workspace.library": [
+        ".vscode/lua"
+    ]
 }

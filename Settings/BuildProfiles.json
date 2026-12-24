@@ -12,9 +12,9 @@
             "embedded": false,
             "staticContent": false,
             "contentPak": false,
-            "outputDirectory": "/home/ziqian/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu/Load/WiiSDSync/apps/WiiSaber/",
+            "outputDirectory": "/home/ziqian/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu/Load/WiiSDSync/",
             "useDocker": false,
-            "openDirectoryOnFinish": true
+            "openDirectoryOnFinish": false
         }
     ]
 }

@@ -1,0 +1,23 @@
+{
+    "name": "Wii Map Download",
+    "author": "",
+    "description": "Download Beat Saber map archives over HTTP and extract them to the Wii SD card.",
+    "version": "1.0.0",
+    "native": {
+        "target": "engine",
+        "sourceDir": "Source/Addon",
+        "binaryName": "mapdownload",
+        "entrySymbol": "PolyphasePlugin_GetDesc",
+        "apiVersion": 3,
+        "resolveMode": "source",
+        "binaries": []
+    },
+    "nativePerPlatform": {
+        "Wii": {
+            "extraDefines": ["PICO_BUILD"],
+            "extraIncludeDirs": ["../../../../../../$(PORTLIBS_PATH)/ppc/include"],
+            "extraLibDirs": ["../../../../../../$(PORTLIBS_PATH)/ppc/lib"],
+            "extraLibs": ["z"]
+        }
+    }
+}

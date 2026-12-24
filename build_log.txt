@@ -11,13 +11,22 @@ Compiling...
 make: Entering directory '/opt/polyphase/Standalone'
 [ -d /opt/polyphase/Standalone/Build/Wii ] || mkdir -p /opt/polyphase/Standalone/Build/Wii
 [ -d /opt/polyphase/Engine/Build/Wii ] || mkdir -p /opt/polyphase/Engine/Build/Wii
-mkdir: Permission denied
-make[1]: *** [/opt/polyphase/Standalone/../Engine/Makefile_Wii:158: OutputDir] Error 1
-make[1]: *** Waiting for unfinished jobs....
 [ -d /opt/polyphase/External/Bullet/Build/Wii ] || mkdir -p /opt/polyphase/External/Bullet/Build/Wii
-mkdir: Permission denied
-make[2]: *** [/opt/polyphase/Engine/../External/Bullet/Makefile_Wii:116: OutputDir] Error 1
-make[1]: *** [/opt/polyphase/Standalone/../Engine/Makefile_Wii:161: MakeBullet] Error 2
-make: *** [Makefile_TEMP:151: MakeEngine] Error 2
+[ -d Intermediate/Wii ] || mkdir -p Intermediate/Wii
+make[3]: '/opt/polyphase/External/Bullet/Build/Wii/libBullet.a' is up to date.
+make[2]: '/opt/polyphase/Engine/Build/Wii/libEngine.a' is up to date.
+EmbeddedScripts.cpp
+AddonPlugins.cpp
+EmbeddedAssets.cpp
+Main.cpp
+OggPlayer.cpp
+/home/ziqian/PolyphaseProjects/WiiSaber/Packages/oggplayer/Source/OggPlayer.cpp:17:10: fatal error: vorbis/vorbisfile.h: No such file or directory
+   17 | #include <vorbis/vorbisfile.h>
+      |          ^~~~~~~~~~~~~~~~~~~~~
+compilation terminated.
+make[1]: *** [/opt/devkitpro/devkitPPC/base_rules:13: OggPlayer.o] Error 1
+make[1]: *** Waiting for unfinished jobs....
+make: *** [Makefile_TEMP:154: Intermediate/Wii/WiiSaber_0f8f804a] Error 2
 make: Leaving directory '/opt/polyphase/Standalone'
 Compilation failed (exit code: 2)
+Log saved to: /home/ziqian/PolyphaseProjects/WiiSaber/build_log.txt

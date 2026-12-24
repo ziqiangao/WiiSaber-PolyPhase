@@ -2,11 +2,11 @@
 Notes = {}
 
 function Notes:Create()
-    ---@type Node
+    ---@type Node3D
     self.NotePrefab = Property.Create(DatumType.Node,nil)
-    ---@type Asset
+    ---@type Material
     self.LeftNote = LoadAsset("M_NoteLeft")
-    ---@type Asset
+    ---@type Material
     self.RightNote = LoadAsset("M_NoteRight")
 
     self:ConnectSignal("SpawnNote",self,self.Spawn)
@@ -26,7 +26,7 @@ function Notes:Spawn(direction, color, position, distance, speed)
     if position.x > 3 or position.y > 2 or position.x < 0 or position.y < 0 then
         Log.Warning("Position Out Of Bounds")
     end
-    ---@type Node
+    ---@type Mesh3D
     local note = self:CreateChildClone(self.NotePrefab:FindChild("Note",false),true)
     if direction == 8 then
         note:FindChild("Arrow",false):SetVisible(false)
@@ -35,4 +35,6 @@ function Notes:Spawn(direction, color, position, distance, speed)
     else
         note:FindChild("Dot",false):SetVisible(false)
     end
+
+    note:SetMaterialOverride(color == 1 and self.RightNote or self.LeftNote)
 end

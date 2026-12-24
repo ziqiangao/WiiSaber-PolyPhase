@@ -1,4 +1,4 @@
---- @meta
+---@meta
 
 ---@class WiiMotionPlusModule
 WiiMotionPlus = {}
@@ -47,40 +47,42 @@ FileAccess = {}
 ---@return boolean supported
 function FileAccess.IsSupported() end
 
----@return string|nil root Preferred root, or nil when no Maps folder is available.
+---Returns the preferred storage root: sd:/ or usb:/ on Wii, and virtual sd:/ in the editor.
+---The editor root maps to {USER}/SDCard and its Maps directory is created when needed.
+---@return string|nil root Preferred storage root, or nil if unavailable.
 ---@return string|nil error
 function FileAccess.GetMapsRoot() end
 
----@return string[] roots Available Maps roots, preferring SD before USB.
+---@return string[] roots Available storage roots, preferring SD before USB.
 function FileAccess.GetAvailableRoots() end
 
----@param path? string Relative to the preferred Maps root, or an sd:/Maps or usb:/Maps path.
+---@param path? string Relative to the preferred storage root, or starting with sd:/ or usb:/.
 ---@return string[]|nil entries
 ---@return string|nil error
 function FileAccess.ListDirectory(path) end
 
----@param path string Relative to the preferred Maps root, or an sd:/Maps or usb:/Maps path.
+---@param path string Relative to the preferred storage root, or starting with sd:/ or usb:/.
 ---@return boolean|nil exists
 ---@return string|nil error
 function FileAccess.Exists(path) end
 
----@param path string Relative to the preferred Maps root, or an sd:/Maps or usb:/Maps path.
+---@param path string Relative to the preferred storage root, or starting with sd:/ or usb:/.
 ---@return boolean|nil isDirectory
 ---@return string|nil error
 function FileAccess.IsDirectory(path) end
 
----@param path string Relative to the preferred Maps root, or an sd:/Maps or usb:/Maps path.
+---@param path string Relative to the preferred storage root, or starting with sd:/ or usb:/.
 ---@return string|nil contents
 ---@return string|nil error
 function FileAccess.ReadText(path) end
 
----@param path string Relative to the preferred Maps root, or an sd:/Maps or usb:/Maps path.
+---@param path string Relative to the preferred storage root, or starting with sd:/ or usb:/.
 ---@param contents string
 ---@return boolean|nil written
 ---@return string|nil error
 function FileAccess.WriteText(path, contents) end
 
----@param path string Relative to the preferred Maps root, or an sd:/Maps or usb:/Maps path.
+---@param path string Relative to the preferred storage root, or starting with sd:/ or usb:/.
 ---@return boolean|nil created
 ---@return string|nil error
 function FileAccess.CreateDirectory(path) end
@@ -88,10 +90,27 @@ function FileAccess.CreateDirectory(path) end
 ---@class MapImageModule
 MapImage = {}
 
----@param path string Relative to the preferred Maps root, or under sd:/Maps or usb:/Maps.
+---@param path string Relative to the preferred Maps root, or under sd:/Maps or usb:/Maps. Works in editor builds via the virtual SDCard.
 ---@return Texture|nil texture The image is resized to a power-of-two texture if needed.
 ---@return string|nil error
 function MapImage.LoadTexture(path) end
+
+---@class MapDownloadModule
+---@type MapDownloadModule
+MapDownload = {}
+
+---Download a ZIP URL and extract it under <path>/<mapName>.
+---The temporary ZIP is removed only after successful extraction. Available in Wii builds.
+---Pass FileAccess.GetMapsRoot() .. "/CustomLevels" to use the preferred available SD/USB Maps root.
+---Path must stay under sd:/Maps or usb:/Maps; safe nested folders are allowed.
+---Defaults to sd:/Maps/CustomLevels when omitted. The callback-only third argument remains supported.
+---@param url string Direct URL to the ZIP archive.
+---@param mapName string Safe folder name for the extracted map (letters, digits, dot, dash, underscore).
+---@param path? string Destination under sd:/Maps or usb:/Maps, commonly FileAccess.GetMapsRoot() .. "/CustomLevels".
+---@param callback? fun(success: boolean, errorMessage: string|nil) Called when the HTTP request and extraction complete.
+---@return any requestHandle HTTP request handle returned by Http.Get.
+---@overload fun(url: string, mapName: string, callback: fun(success: boolean, errorMessage: string|nil)): any
+function MapDownload.Download(url, mapName, path, callback) end
 
 ---@class OggPlayerModule
 OggPlayer = {}
@@ -113,7 +132,7 @@ function OggPlayer.Pause() end
 ---@return string|nil error
 function OggPlayer.Resume() end
 
----@param seconds number Target position in seconds; decoding continues in the background.
+---@param seconds number Target position in seconds; uses fast OGG page-level seeking, so the position may be slightly approximate.
 ---@return boolean started
 ---@return string|nil error
 function OggPlayer.Seek(seconds) end

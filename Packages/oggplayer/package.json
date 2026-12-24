@@ -14,7 +14,10 @@
     },
     "nativePerPlatform": {
         "Wii": {
-            "extraIncludeDirs": ["Source"]
+            "extraIncludeDirs": [
+                "Source",
+                "../../../../../../opt/polyphase/External/Vorbis"
+            ]
         }
     }
 }
