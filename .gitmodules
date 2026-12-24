@@ -1,0 +1,3 @@
+[submodule "Packages/mapdownload/Source/ThirdParty/unzipLIB"]
+	path = Packages/mapdownload/Source/ThirdParty/unzipLIB
+	url = https://github.com/bitbank2/unzipLIB.git
