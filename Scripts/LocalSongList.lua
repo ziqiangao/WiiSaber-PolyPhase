@@ -6,8 +6,12 @@ LocalSongList = {
     Songs = {},
     HoveredSong = nil,
     HoveredIndex = nil,
-    SelectedSong = nil
+    SelectedSong = nil,
+    prevchar = -1
 }
+
+---@module "UnifiedMapParser"
+UnifiedMapParser = nil
 
 local function setTitle(node, title)
     local label = node and node:FindChild("Title")
@@ -24,45 +28,11 @@ local function readSongInfo(path)
     return info
 end
 
-local function getParser(self)
-    -- Resolve this at use time: `require` may retain an older module table
-    -- across the editor's script hot-reload.
-    return UnifiedMapParser or self.UnifiedMapParser or require("UnifiedMapParser")
-end
-
-local function parserValue(parser, method, data, fallback)
-    local getter = parser and parser[method]
-    if type(getter) == "function" then return getter(data) end
-    return fallback(data)
-end
-
-local function songName(data)
-    return data._songName or data.songName or (data.song and data.song.title)
-end
-
-local function songAuthor(data)
-    return data._songAuthorName or data.songAuthorName or (data.song and data.song.author)
-end
-
-local function levelAuthor(data)
-    return data._levelAuthorName or data.levelAuthorName or data.levelAuthor
-end
-
-local function coverPath(data)
-    return data._coverImageFilename or data.coverImageFilename
-end
-
-local function getSongAuthor(parser, info)
-    local artist = parserValue(parser, "GetSongAuthor", info, songAuthor)
-    local mapper = parserValue(parser, "GetLevelAuthor", info, levelAuthor)
+local function GetSongAuthor(info)
+    local artist = UnifiedMapParser.GetSongAuthor(info)
+    local mapper = UnifiedMapParser.GetLevelAuthor(info)
     if artist and mapper then return tostring(artist) .. " [" .. tostring(mapper) .. "]" end
     return artist or mapper or "Unknown"
-end
-
-local function getCoverPath(parser, info)
-    local filename = parserValue(parser, "GetCoverPath", info, coverPath)
-    if type(filename) ~= "string" or filename == "" then return nil end
-    return filename
 end
 
 ---comment
@@ -79,13 +49,75 @@ local function loadCover(song)
 end
 
 function LocalSongList:Create()
+    UnifiedMapParser = require("UnifiedMapParser")
+    self.SongBar = Property.Create(DatumType.Node, nil)
     self.SongMenu = Property.Create(DatumType.Node, nil)
-    self.UnifiedMapParser = require("UnifiedMapParser")
 end
 
 function LocalSongList:Start()
+    UnifiedMapParser = require("UnifiedMapParser")
     self:RefreshSongs()
-    self.UnifiedMapParser = getParser()
+
+    local last = SaveData.GetString("LastSelected")
+
+    local page = SaveData.GetInt("Page")
+    if page then 
+            self:LoadPage(page)
+    end
+
+    if last then
+        for _, song in ipairs(self.Songs) do
+            if song.Path == last then
+                self.SelectedSong = song
+                self:RestoreSelection()
+                return
+            end
+        end
+
+        -- Previously selected song no longer exists
+        Log.Debug("Last selected song no longer exists: " .. last)
+
+        SaveData.SetString("LastSelected", "")
+    end
+
+    -- No valid previous selection
+    if self.SongBar then self.SongBar:SetVisible(false) end
+    if self.SongMenu then self.SongMenu:SetVisible(false) end
+end
+
+function LocalSongList:RestoreSelection()
+    local song = self.SelectedSong
+    if not song then return end
+
+    if self.SongBar and self.SongMenu then
+        self.SongBar:SetVisible(true)
+        self.SongMenu:SetVisible(true)
+
+        setTitle(self.SongBar, song.Title)
+
+        local author = self.SongBar:FindChild("Author")
+        if author then
+            author:SetText(tostring(song.Author))
+        end
+
+        local cover = self.SongBar:FindChild("Cover")
+        if cover then
+            cover:SetTexture(loadCover(song))
+        end
+
+        self.SongBar:FindChild("Path"):SetText(song.Path)
+
+        local chardropdown = self.SongMenu:FindChild("Char")
+
+        local characteristics = UnifiedMapParser.GetCharacteristics(
+            song.InfoFile
+        )
+
+        chardropdown:SetOptions(characteristics)
+        chardropdown:SetSelectedIndex(0)
+
+        self.prevchar = -1
+    end
 end
 
 function LocalSongList:RefreshSongs()
@@ -121,12 +153,13 @@ function LocalSongList:RefreshSongs()
             local song = { Title = folder, Author = "Unknown", Path = path, CoverPath = nil, Cover = nil }
             local info, infoError = readSongInfo(path)
             if info then
-                local parser = self.UnifiedMapParser
-                song.Title = parserValue(parser, "GetSongName", info, songName) or folder
-                song.Author = getSongAuthor(parser, info)
-                song.CoverPath = getCoverPath(parser, info)
-                --song.Cover = loadCover(song)
+                local parser = UnifiedMapParser
+                song.Title = parser.GetSongName(info) or folder
+                song.Author = GetSongAuthor(info)
+                song.CoverPath = parser.GetCoverPath(info)
                 song.InfoFile = info
+                song.BPM = parser.GetBPM(info)
+                song.Duration = parser.GetSongDurationFormatted(info)
             else
                 Log.Debug("Could not read beatmap info for " .. folder .. ": " .. tostring(infoError))
             end
@@ -135,6 +168,12 @@ function LocalSongList:RefreshSongs()
     end
     Log.Debug("Found " .. tostring(#self.Songs) .. " local map folders")
     self:LoadPage(1)
+
+    Chardisplay = self.SongBar:FindChild("Characteristic")
+    Diffdisplay = self.SongBar:FindChild("Diff")
+
+    Chardropdown = self.SongMenu:FindChild("Char")
+    Diffdropdown = self.SongMenu:FindChild("Diff")
 end
 
 function LocalSongList:LoadPage(page)
@@ -174,10 +213,8 @@ function LocalSongList:PlayPreview(song)
         return
     end
 
-    local parser = getParser(self)
-    local audioPath = parserValue(parser, "GetAudioPath", info, function(data)
-        return data._songFilename or (data.audio and data.audio.songFilename)
-    end)
+    local audioPath = UnifiedMapParser.GetAudioPath(info)
+
     if type(audioPath) ~= "string" or audioPath == "" then
         Log.Warning("No audio filename found for " .. song.Title)
         return
@@ -189,10 +226,7 @@ function LocalSongList:PlayPreview(song)
         return
     end
 
-    local previewValue = parserValue(parser, "GetPreview", info, function(data)
-        if data._previewStartTime then return data._previewStartTime end
-        return data.audio and data.audio.previewStartTime
-    end)
+    local previewValue = UnifiedMapParser.GetPreview(info)
     local previewStart = tonumber(previewValue) or 0
     if previewStart > 0 then
         local sought, seekError = OggPlayer.Seek(previewStart)
@@ -205,10 +239,18 @@ end
 function LocalSongList:OnItemGenerate(index, song, itemWidget)
     local content = itemWidget:GetContentWidget()
     setTitle(content, song.Title)
+
     local author = content and content:FindChild("Author")
     if author then author:SetText(tostring(song.Author)) end
+
     local cover = content and content:FindChild("Cover")
     if cover and song.Cover then cover:SetTexture(song.Cover) end
+
+    local bpm = content and content:FindChild("BPM")
+    if bpm and song.BPM then bpm:SetText(song.BPM) end
+
+    local length = content and content:FindChild("Length")
+    if length and song.Duration then length:SetText(song.Duration) end
 end
 
 function LocalSongList:OnItemHoverEnter(index, song)
@@ -221,6 +263,16 @@ function LocalSongList:OnItemHoverExit(index)
         self.HoveredSong = nil
         self.HoveredIndex = nil
     end
+end
+
+local function FindOption(options, wanted)
+    for index, option in ipairs(options) do
+        if option == wanted then
+            return index
+        end
+    end
+
+    return nil
 end
 
 function LocalSongList:Tick(deltaTime)
@@ -236,22 +288,85 @@ function LocalSongList:Tick(deltaTime)
         self.SelectedSong = self.HoveredSong
         Audio.PlaySound2D(LoadAsset("MenuClick0"), 1, 1)
 
-        if self.SongMenu then
+        SaveData.SetString("LastSelected", self.SelectedSong.Path)
+        SaveData.SetInt("Page",self.Page)
+
+        self.SongBar:FindChild("Path"):SetText(self.SelectedSong.Path)
+
+        if self.SongBar and self.SongMenu then
+            self.SongBar:SetVisible(true)
             self.SongMenu:SetVisible(true)
-            setTitle(self.SongMenu, self.SelectedSong.Title)
-            local author = self.SongMenu:FindChild("Author")
+            setTitle(self.SongBar, self.SelectedSong.Title)
+            local author = self.SongBar:FindChild("Author")
             if author then author:SetText(tostring(self.SelectedSong.Author)) end
+
             ---@type Quad
-            local cover = self.SongMenu:FindChild("Cover")
+            local cover = self.SongBar:FindChild("Cover")
 
             ---@type Texture
             cover:SetTexture(self.SelectedSong.Cover)
 
-            local c = self.UnifiedMapParser.GetCharacteristics(self.SelectedSong.InfoFile)
-            for key, value in pairs(c) do
-                Log.Debug(value)
+            -- Remember previous selections
+            local previousCharacteristic = Chardropdown:GetSelectedOption()
+            
+
+            -- Get available characteristics
+            local characteristics = UnifiedMapParser.GetCharacteristics(
+                self.SelectedSong.InfoFile
+            )
+
+            Chardropdown:SetOptions(characteristics)
+
+            -- Restore characteristic if available
+            local characteristic = FindOption(characteristics, previousCharacteristic)
+
+            if characteristic then
+                Chardropdown:SetSelectedIndex(characteristic - 1)
+            else
+                Chardropdown:SetSelectedIndex(0)
             end
+
+            self.prevchar = -1
         end
         self:PlayPreview(self.SelectedSong)
+    end
+
+    if self.prevchar ~= Chardropdown:GetSelectedIndex() then
+        
+        self.prevchar = Chardropdown:GetSelectedIndex()
+        self:UpdateDifficulties()
+        --Log.Debug(tostring(self.prevchar))
+    end
+
+    Diffdisplay:SetText(Diffdropdown:GetSelectedOption())
+    Chardisplay:SetText(Chardropdown:GetSelectedOption())
+end
+
+function LocalSongList:UpdateDifficulties()
+    
+
+
+    local previousDiff = Diffdropdown:GetSelectedOption()
+
+    -- Get available difficulties for selected characteristic
+    local maps = UnifiedMapParser.GetMapsForCharacteristic(
+        self.SelectedSong.InfoFile,
+        self.prevchar + 1
+    )
+    
+    --Log.Debug(tostring(self.prevchar + 1))
+
+    local difficulties = UnifiedMapParser.GetDiffs(maps)
+
+    Diffdropdown:SetOptions(difficulties)
+
+    -- Restore difficulty if available
+    local difficulty = FindOption(difficulties, previousDiff)
+
+    if difficulty then
+        Diffdropdown:SetSelectedIndex(difficulty - 1)
+    else
+        Diffdropdown:SetSelectedIndex(math.min(math.max(0, Diffdropdown:GetSelectedIndex()),
+            Diffdropdown:GetOptionCount()))
     end
 end

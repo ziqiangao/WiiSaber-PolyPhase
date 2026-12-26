@@ -6,7 +6,7 @@ end
 
 function MenuCursor:Tick(deltaTime)
     local x, y = Input.GetTouchPositionNormalized(self.index)
-    self:SetOffset(x*640*1.5, y*480*1.5)
+    self:SetOffset(x*640*1.7, y*480*1.7)
 
     if Input.IsTouchDown(self.index) then
         self:SetOpacityFloat(1.0)

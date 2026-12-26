@@ -16,7 +16,7 @@
                 "/opt/polyphase/External/ImGuizmo",
                 "/opt/polyphase/External/Vorbis",
                 "/opt/polyphase/External/Vulkan/include",
-                "${env:VULKAN_SDK}/include"
+                "/opt/devkitpro/libogc"
             ],
             "defines": [
                 "OCTAVE_PLUGIN_EXPORT",
@@ -25,7 +25,8 @@
                 "GLM_FORCE_RADIANS",
                 "PLATFORM_LINUX=1",
                 "API_VULKAN=1",
-                "OGGPLAYER_EXPORTS"
+                "OGGPLAYER_EXPORTS",
+                "PLATFORM_WII"
             ],
             "cStandard": "c17",
             "cppStandard": "c++17",

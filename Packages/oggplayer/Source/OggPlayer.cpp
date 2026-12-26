@@ -14,10 +14,8 @@ extern "C"
 
 #if PLATFORM_WII
 #include <dirent.h>
-#include <ogg/ogg.h>
-#include <vorbis/codec.h>
+#include <vorbis/vorbisfile.h>
 
-#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -45,38 +43,23 @@ static int Lua_PushFailure(lua_State* L, const char* message)
 }
 
 #if PLATFORM_WII
-static constexpr uint32_t kDecodeFramesPerTick = 8192;
-static constexpr uint32_t kPrebufferMilliseconds = 150;
-static constexpr uint32_t kMaxQueuedMilliseconds = 200;
+static constexpr uint32_t kDecodeFramesPerTick = 16384;
+static constexpr uint32_t kPrebufferMilliseconds = 300;
+static constexpr uint32_t kMaxQueuedMilliseconds = 1500;
 
 struct OggPlayer
 {
     std::string path;
-    FILE* input = nullptr;
-    bool syncInitialized = false;
-    bool streamInitialized = false;
-    bool infoInitialized = false;
-    bool commentInitialized = false;
-    bool dspInitialized = false;
-    bool blockInitialized = false;
-    ogg_sync_state sync = {};
-    ogg_stream_state stream = {};
-    vorbis_info info = {};
-    vorbis_comment comment = {};
-    vorbis_dsp_state dsp = {};
-    vorbis_block block = {};
+    OggVorbis_File decoder = {};
+    bool decoderInitialized = false;
     uint32_t audioStream = 0;
     uint32_t sourceSampleRate = 0;
     uint32_t outputSampleRate = 0;
     uint32_t channels = 0;
-    int serialNumber = 0;
-    bool endPageQueued = false;
     bool decoderEof = false;
     bool looping = false;
     bool userPaused = false;
     bool outputStarted = false;
-    bool seeking = false;
-    uint64_t seekFramesRemaining = 0;
     double timeOffsetSeconds = 0.0;
     uint64_t submittedFrames = 0;
     std::vector<uint8_t> pendingPcm;
@@ -155,6 +138,7 @@ static bool ResolveStoragePath(const char* requestedPath, std::string& outPath,
         subpath = requested;
     }
 
+
     while (!subpath.empty() && subpath.back() == '/')
     {
         subpath.pop_back();
@@ -183,52 +167,19 @@ static void StopPlayer()
         AUD_CloseStream(sPlayer.audioStream);
         sPlayer.audioStream = 0;
     }
-    if (sPlayer.blockInitialized)
+    if (sPlayer.decoderInitialized)
     {
-        vorbis_block_clear(&sPlayer.block);
-        sPlayer.blockInitialized = false;
-    }
-    if (sPlayer.dspInitialized)
-    {
-        vorbis_dsp_clear(&sPlayer.dsp);
-        sPlayer.dspInitialized = false;
-    }
-    if (sPlayer.commentInitialized)
-    {
-        vorbis_comment_clear(&sPlayer.comment);
-        sPlayer.commentInitialized = false;
-    }
-    if (sPlayer.infoInitialized)
-    {
-        vorbis_info_clear(&sPlayer.info);
-        sPlayer.infoInitialized = false;
-    }
-    if (sPlayer.streamInitialized)
-    {
-        ogg_stream_clear(&sPlayer.stream);
-        sPlayer.streamInitialized = false;
-    }
-    if (sPlayer.syncInitialized)
-    {
-        ogg_sync_clear(&sPlayer.sync);
-        sPlayer.syncInitialized = false;
-    }
-    if (sPlayer.input != nullptr)
-    {
-        fclose(sPlayer.input);
-        sPlayer.input = nullptr;
+        ov_clear(&sPlayer.decoder);
+        sPlayer.decoderInitialized = false;
     }
 
     sPlayer.sourceSampleRate = 0;
     sPlayer.outputSampleRate = 0;
     sPlayer.channels = 0;
-    sPlayer.endPageQueued = false;
     sPlayer.decoderEof = false;
     sPlayer.looping = false;
     sPlayer.userPaused = false;
     sPlayer.outputStarted = false;
-    sPlayer.seeking = false;
-    sPlayer.seekFramesRemaining = 0;
     sPlayer.timeOffsetSeconds = 0.0;
     sPlayer.submittedFrames = 0;
     sPlayer.pendingPcm.clear();
@@ -258,150 +209,37 @@ static bool OpenAudioOutput(std::string& error)
     return true;
 }
 
-static bool ReadOggPage(ogg_sync_state* sync, FILE* input, ogg_page* page,
-                        bool& endPageQueued, std::string& error)
-{
-    for (;;)
-    {
-        const int result = ogg_sync_pageout(sync, page);
-        if (result == 1)
-        {
-            endPageQueued = endPageQueued || ogg_page_eos(page) != 0;
-            return true;
-        }
-        if (result < 0)
-        {
-            continue;
-        }
-
-        char* buffer = ogg_sync_buffer(sync, 4096);
-        if (buffer == nullptr)
-        {
-            error = "could not allocate an OGG input buffer";
-            return false;
-        }
-        const size_t bytesRead = fread(buffer, 1, 4096, input);
-        if (bytesRead == 0)
-        {
-            error = ferror(input) ? "failed while reading OGG input" : "unexpected end of OGG input";
-            return false;
-        }
-        if (ogg_sync_wrote(sync, static_cast<long>(bytesRead)) != 0)
-        {
-            error = "invalid OGG input data";
-            return false;
-        }
-    }
-}
-
-static bool ReadHeaderPacket(ogg_packet* packet, std::string& error)
-{
-    for (;;)
-    {
-        const int packetResult = ogg_stream_packetout(&sPlayer.stream, packet);
-        if (packetResult == 1)
-        {
-            return true;
-        }
-        if (packetResult < 0)
-        {
-            error = "corrupt OGG header packet";
-            return false;
-        }
-
-        ogg_page page;
-        if (!ReadOggPage(&sPlayer.sync, sPlayer.input, &page,
-                         sPlayer.endPageQueued, error))
-        {
-            return false;
-        }
-        if (ogg_page_serialno(&page) != sPlayer.serialNumber)
-        {
-            error = "chained or multiplexed OGG streams are not supported";
-            return false;
-        }
-        if (ogg_stream_pagein(&sPlayer.stream, &page) != 0)
-        {
-            error = "could not read OGG page";
-            return false;
-        }
-    }
-}
-
 static bool OpenDecoder(const std::string& path, std::string& error)
 {
-    sPlayer.input = fopen(path.c_str(), "rb");
-    if (sPlayer.input == nullptr)
+    FILE* input = fopen(path.c_str(), "rb");
+    if (input == nullptr)
     {
         error = "could not open OGG input";
         return false;
     }
-    if (ogg_sync_init(&sPlayer.sync) != 0)
+    if (ov_open(input, &sPlayer.decoder, nullptr, 0) != 0)
     {
-        error = "could not initialize OGG reader";
+        fclose(input);
+        error = "input is not a seekable Vorbis OGG stream";
         return false;
     }
-    sPlayer.syncInitialized = true;
-    vorbis_info_init(&sPlayer.info);
-    sPlayer.infoInitialized = true;
-    vorbis_comment_init(&sPlayer.comment);
-    sPlayer.commentInitialized = true;
-
-    ogg_page page;
-    if (!ReadOggPage(&sPlayer.sync, sPlayer.input, &page,
-                     sPlayer.endPageQueued, error))
+    sPlayer.decoderInitialized = true;
+    if (ov_streams(&sPlayer.decoder) != 1)
     {
-        return false;
-    }
-    sPlayer.serialNumber = ogg_page_serialno(&page);
-    if (ogg_stream_init(&sPlayer.stream, sPlayer.serialNumber) != 0)
-    {
-        error = "could not initialize OGG stream";
-        return false;
-    }
-    sPlayer.streamInitialized = true;
-    if (ogg_stream_pagein(&sPlayer.stream, &page) != 0)
-    {
-        error = "could not read first OGG page";
+        error = "chained Vorbis streams are not supported";
         return false;
     }
 
-    ogg_packet packet;
-    for (int header = 0; header < 3; ++header)
-    {
-        if (!ReadHeaderPacket(&packet, error) ||
-            vorbis_synthesis_headerin(&sPlayer.info, &sPlayer.comment, &packet) != 0)
-        {
-            if (error.empty())
-            {
-                error = "input does not contain a valid Vorbis stream";
-            }
-            return false;
-        }
-    }
-
-    if (sPlayer.info.channels < 1 || sPlayer.info.channels > 2 ||
-        sPlayer.info.rate <= 0 ||
-        static_cast<uint64_t>(sPlayer.info.rate) > UINT32_MAX)
+    vorbis_info* info = ov_info(&sPlayer.decoder, 0);
+    if (info == nullptr || info->channels < 1 || info->channels > 2 ||
+        info->rate <= 0 || static_cast<uint64_t>(info->rate) > UINT32_MAX)
     {
         error = "only mono/stereo Vorbis streams with a valid sample rate are supported";
         return false;
     }
-    if (vorbis_synthesis_init(&sPlayer.dsp, &sPlayer.info) != 0)
-    {
-        error = "could not initialize Vorbis decoder";
-        return false;
-    }
-    sPlayer.dspInitialized = true;
-    if (vorbis_block_init(&sPlayer.dsp, &sPlayer.block) != 0)
-    {
-        error = "could not initialize Vorbis decoder block";
-        return false;
-    }
-    sPlayer.blockInitialized = true;
 
-    sPlayer.sourceSampleRate = static_cast<uint32_t>(sPlayer.info.rate);
-    sPlayer.channels = static_cast<uint32_t>(sPlayer.info.channels);
+    sPlayer.sourceSampleRate = static_cast<uint32_t>(info->rate);
+    sPlayer.channels = static_cast<uint32_t>(info->channels);
     if (!OpenAudioOutput(error))
     {
         return false;
@@ -414,121 +252,60 @@ static bool DecodePcm(uint32_t maxFrames, std::vector<uint8_t>& output,
 {
     output.clear();
     outputFrames = 0;
-    output.reserve(static_cast<size_t>(maxFrames) * sPlayer.channels * 2);
-    ogg_page page;
-    uint32_t processedFrames = 0;
-
-    while (processedFrames < maxFrames)
+    const size_t bytesPerFrame = static_cast<size_t>(sPlayer.channels) * 2;
+    const size_t targetBytes = static_cast<size_t>(maxFrames) * bytesPerFrame;
+    output.resize(targetBytes);
+    size_t totalBytesRead = 0;
+    int consecutiveHoles = 0;
+    // OV_HOLE is recoverable sync loss. The engine's own Vorbis stream reader
+    // retries it; treating it as a hard failure would interrupt some imperfect
+    // files at the exact same encoded position on every play.
+    while (totalBytesRead < targetBytes)
     {
-        float** pcm = nullptr;
-        const int availableFrames = vorbis_synthesis_pcmout(&sPlayer.dsp, &pcm);
-        if (availableFrames > 0)
+        int bitstream = 0;
+        const long bytesRead = ov_read(
+            &sPlayer.decoder,
+            reinterpret_cast<char*>(output.data() + totalBytesRead),
+            static_cast<int>(targetBytes - totalBytesRead), 0, 2, 1, &bitstream);
+        if (bytesRead == OV_HOLE)
         {
-            const uint32_t count = std::min(
-                static_cast<uint32_t>(availableFrames), maxFrames - processedFrames);
-            const uint32_t skippedFrames = static_cast<uint32_t>(
-                std::min<uint64_t>(count, sPlayer.seekFramesRemaining));
-            const uint32_t framesToOutput = count - skippedFrames;
-            for (uint32_t frame = 0; frame < framesToOutput; ++frame)
+            if (++consecutiveHoles <= 8)
             {
-                for (uint32_t channel = 0; channel < sPlayer.channels; ++channel)
-                {
-                    float sample = pcm[channel][skippedFrames + frame];
-                    if (!isfinite(sample))
-                    {
-                        sample = 0.0f;
-                    }
-                    int value = static_cast<int>(sample * 32767.0f +
-                                                 (sample >= 0.0f ? 0.5f : -0.5f));
-                    if (value > 32767) value = 32767;
-                    if (value < -32768) value = -32768;
-                    const uint16_t encoded = static_cast<uint16_t>(static_cast<int16_t>(value));
-                    output.push_back(static_cast<uint8_t>(encoded));
-                    output.push_back(static_cast<uint8_t>(encoded >> 8));
-                }
+                continue;
             }
-            processedFrames += count;
-            outputFrames += framesToOutput;
-            sPlayer.seekFramesRemaining -= skippedFrames;
-            if (vorbis_synthesis_read(&sPlayer.dsp, static_cast<int>(count)) != 0)
-            {
-                error = "could not advance Vorbis decoder";
-                return false;
-            }
-            continue;
-        }
-
-        ogg_packet packet;
-        const int packetResult = ogg_stream_packetout(&sPlayer.stream, &packet);
-        if (packetResult == 1)
-        {
-            if (vorbis_synthesis(&sPlayer.block, &packet) != 0 ||
-                vorbis_synthesis_blockin(&sPlayer.dsp, &sPlayer.block) != 0)
-            {
-                error = "corrupt Vorbis audio packet";
-                return false;
-            }
-            continue;
-        }
-        if (packetResult < 0)
-        {
-            error = "corrupt OGG audio packet";
+            error = "Vorbis decoder repeatedly lost sync while reading audio";
             return false;
         }
-        if (sPlayer.endPageQueued)
+        if (bytesRead == 0)
         {
             sPlayer.decoderEof = true;
             break;
         }
-
-        const int pageResult = ogg_sync_pageout(&sPlayer.sync, &page);
-        if (pageResult == 1)
+        if (bytesRead < 0)
         {
-            if (ogg_page_serialno(&page) != sPlayer.serialNumber)
-            {
-                error = "chained or multiplexed OGG streams are not supported";
-                return false;
-            }
-            if (ogg_stream_pagein(&sPlayer.stream, &page) != 0)
-            {
-                error = "could not read OGG page";
-                return false;
-            }
-            sPlayer.endPageQueued = sPlayer.endPageQueued || ogg_page_eos(&page) != 0;
-            continue;
-        }
-        if (pageResult < 0)
-        {
-            continue;
-        }
-
-        char* buffer = ogg_sync_buffer(&sPlayer.sync, 4096);
-        if (buffer == nullptr)
-        {
-            error = "could not allocate an OGG input buffer";
+            error = "Vorbis decoder failed while reading audio";
             return false;
         }
-        const size_t bytesRead = fread(buffer, 1, 4096, sPlayer.input);
-        if (bytesRead == 0)
+        if (bitstream != 0)
         {
-            error = ferror(sPlayer.input) ? "failed while reading OGG input" : "OGG stream is truncated";
+            error = "chained Vorbis streams are not supported";
             return false;
         }
-        if (ogg_sync_wrote(&sPlayer.sync, static_cast<long>(bytesRead)) != 0)
+        if (static_cast<size_t>(bytesRead) % bytesPerFrame != 0)
         {
-            error = "invalid OGG input data";
+            error = "Vorbis decoder returned a partial PCM frame";
             return false;
         }
+        consecutiveHoles = 0;
+        totalBytesRead += static_cast<size_t>(bytesRead);
     }
-    if (sPlayer.decoderEof && sPlayer.seeking && sPlayer.seekFramesRemaining > 0)
+    if (totalBytesRead == 0 && sPlayer.decoderEof)
     {
-        error = "seek position is beyond the end of the OGG track";
-        return false;
+        output.clear();
+        return true;
     }
-    if (sPlayer.seeking && sPlayer.seekFramesRemaining == 0)
-    {
-        sPlayer.seeking = false;
-    }
+    output.resize(totalBytesRead);
+    outputFrames = static_cast<uint32_t>(totalBytesRead / bytesPerFrame);
     return true;
 }
 
@@ -573,17 +350,12 @@ static void Tick(float)
         uint32_t framesDecoded = 0;
         std::string error;
         const uint32_t frameBudget = std::min(
-            std::max(1u, sPlayer.sourceSampleRate / 20), kDecodeFramesPerTick);
+            std::max(1u, sPlayer.sourceSampleRate / 5), kDecodeFramesPerTick);
         if (!DecodePcm(frameBudget, sPlayer.pendingPcm, framesDecoded, error))
         {
             sLastError = error;
             sEngineAPI->LogError("OggPlayer: %s", error.c_str());
             StopPlayer();
-            return;
-        }
-
-        if (sPlayer.seeking)
-        {
             return;
         }
 
@@ -743,31 +515,44 @@ static int Lua_Seek(lua_State* L)
     {
         return Lua_PushFailure(L, "seek time must be between 0 and 86400 seconds");
     }
-    const double requestedFrames = seconds * sPlayer.sourceSampleRate;
-    if (requestedFrames > static_cast<double>(UINT64_MAX))
+    if (!sPlayer.decoderInitialized || !ov_seekable(&sPlayer.decoder))
     {
-        return Lua_PushFailure(L, "seek time is too large");
+        return Lua_PushFailure(L, "the current Vorbis stream is not seekable");
+    }
+    const double duration = ov_time_total(&sPlayer.decoder, 0);
+    if (duration >= 0.0 && seconds > duration)
+    {
+        return Lua_PushFailure(L, "seek time is beyond the end of the Vorbis stream");
     }
 
-    const std::string path = sPlayer.path;
-    const bool looping = sPlayer.looping;
-    const bool paused = sPlayer.userPaused;
-    const uint64_t targetFrames = static_cast<uint64_t>(requestedFrames);
-    StopPlayer();
-    sPlayer.path = path;
-    sPlayer.looping = looping;
+    // Vorbisfile locates the target OGG page using granule positions instead of
+    // decoding every frame from the beginning. Page-level seeking is slightly
+    // approximate, but substantially faster and suitable for song previews.
+    if (ov_time_seek_page(&sPlayer.decoder, seconds) != 0)
+    {
+        sLastError = "Vorbis page seek failed";
+        return Lua_PushFailure(L, sLastError.c_str());
+    }
+
+    const double actualPosition = ov_time_tell(&sPlayer.decoder);
+    if (sPlayer.audioStream != 0)
+    {
+        AUD_CloseStream(sPlayer.audioStream);
+        sPlayer.audioStream = 0;
+    }
+    sPlayer.pendingPcm.clear();
+    sPlayer.submittedFrames = 0;
+    sPlayer.decoderEof = false;
+    sPlayer.outputStarted = false;
+    sPlayer.timeOffsetSeconds = actualPosition >= 0.0 ? actualPosition : seconds;
 
     std::string error;
-    if (!OpenDecoder(path, error))
+    if (!OpenAudioOutput(error))
     {
-        StopPlayer();
         sLastError = error;
+        StopPlayer();
         return Lua_PushFailure(L, error.c_str());
     }
-    sPlayer.userPaused = paused;
-    sPlayer.seeking = targetFrames > 0;
-    sPlayer.seekFramesRemaining = targetFrames;
-    sPlayer.timeOffsetSeconds = seconds;
     sLastError.clear();
     sEngineAPI->Lua_pushboolean(L, true);
     return 1;
